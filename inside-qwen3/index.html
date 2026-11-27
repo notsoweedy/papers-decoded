@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inside a real language model: Qwen3-0.6B, opened up</title>
+<meta name="description" content="What is actually inside a real LLM, using Qwen3-0.6B: the files you download, tensors and weights, hidden size, layers, attention heads, decoder-only attention and what it all means for the GPU. Every number comes from the model's own files.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../transformer/styles.css">
+<link rel="stylesheet" href="qwen.css">
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="../">Papers, decoded</a>
+  <nav aria-label="Chapters">
+    <a href="#download">Download</a>
+    <a href="#tensors">Tensors</a>
+    <a href="#hidden">Hidden size</a>
+    <a href="#layers">Layers</a>
+    <a href="#heads">Heads</a>
+    <a href="#decoder">Decoder</a>
+    <a href="#weights">Weights</a>
+    <a href="#gpu">GPU</a>
+  </nav>
+</header>
+
+<main>
+<section class="hero" aria-labelledby="title">
+  <h1 id="title">Inside a real language model</h1>
+  <p class="lede">The other guides use toy examples. This one opens up a real model, <b>Qwen3-0.6B</b>, and looks at what's actually in it: the files you download, its 751 million numbers, and how they're arranged into layers and attention heads.</p>
+  <p class="source">Every number here comes from the model's own <a href="https://huggingface.co/Qwen/Qwen3-0.6B/blob/main/config.json" target="_blank" rel="noopener">config file</a>, the header of its weight file and its real tokenizer. Model: <a href="https://huggingface.co/Qwen/Qwen3-0.6B" target="_blank" rel="noopener">Qwen3-0.6B</a> by the Qwen team (<a href="https://arxiv.org/abs/2505.09388" target="_blank" rel="noopener">technical report</a>, 2025). Code references point to <a href="https://github.com/GeeeekExplorer/nano-vllm" target="_blank" rel="noopener">nano-vllm</a>, a small inference engine that runs it.</p>
+
+  <h3>The whole thing in seven sentences</h3>
+  <ol class="summary">
+    <li><b>Downloading a model</b> means downloading its shape, its learned numbers (the <dfn>weights</dfn>) and its vocabulary. There's no code in it.</li>
+    <li>All those numbers live in <dfn>tensors</dfn>: grids of numbers with any number of dimensions. A vector is just the one-dimensional kind.</li>
+    <li>Text is chopped into <dfn>tokens</dfn>, and each token becomes a list of <b>1,024 numbers</b>. That 1,024 is the <dfn>hidden size</dfn>.</li>
+    <li>Those lists pass through <b>28 layers</b>, one after another. Each layer edits them a little.</li>
+    <li>In every layer, <span class="c-attn"><b>attention</b></span> lets each token gather information from earlier tokens by asking <b>16 questions at once</b> (the 16 <dfn>heads</dfn>). Then the <span class="c-mlp"><b>feed-forward network</b></span> works on each token alone.</li>
+    <li>After the last layer, the final token's list becomes a score for each of <b>151,936</b> possible next tokens, and one is picked.</li>
+    <li>Tokens only ever look <em>backwards</em>. That's what makes it a <dfn>decoder</dfn>, and it's why past work can be saved in the <dfn>KV-cache</dfn> instead of redone.</li>
+  </ol>
+
+  <div class="bench wide" style="margin-top:32px">
+    <p class="bench-title">Follow one sentence through Qwen3</p>
+    <p class="bench-help">Click the steps, or use the buttons. The token numbers are the real ones from Qwen3's tokenizer.</p>
+    <div class="stages" id="stages" role="group" aria-label="Pipeline steps"></div>
+    <div class="pipe-view" id="pipe-view" aria-live="polite"></div>
+    <p class="pipe-text" id="pipe-text"></p>
+    <div class="controls" style="margin:0">
+      <button class="btn quiet" id="pipe-prev">Back</button>
+      <button class="btn" id="pipe-next">Next step</button>
+    </div>
+  </div>
+</section>
+
+<!-- 1 -->
+<section class="chapter" id="download">
+  <div class="chapter-head"><span class="num">1</span><h2>What "download the model" means</h2></div>
+  <div class="indent prose">
+    <p>When someone says "download Qwen3-0.6B", you get a folder of 10 files from <a href="https://huggingface.co/Qwen/Qwen3-0.6B/tree/main" target="_blank" rel="noopener">Hugging Face</a>. One of them is almost the whole download.</p>
+  </div>
+  <div class="bench">
+    <p class="bench-title">The actual files</p>
+    <div class="table-scroll">
+    <table class="files">
+      <thead><tr><th scope="col">File</th><th scope="col">Size</th><th scope="col">What it holds</th></tr></thead>
+      <tbody>
+        <tr><td><code>model.safetensors</code></td><td>1.5 GB</td><td><b>The weights.</b> 751,632,384 learned numbers, 2 bytes each.</td></tr>
+        <tr><td><code>tokenizer.json</code></td><td>11.4 MB</td><td><b>The vocabulary</b> and the rules for chopping text into tokens.</td></tr>
+        <tr><td><code>vocab.json</code>, <code>merges.txt</code></td><td>4.4 MB</td><td>The same vocabulary in an older format, for older tools.</td></tr>
+        <tr><td><code>tokenizer_config.json</code></td><td>9.7 KB</td><td>Tokenizer settings, including the <b>chat template</b> that wraps your message in <code>&lt;|im_start|&gt;user</code> … <code>&lt;|im_end|&gt;</code>.</td></tr>
+        <tr><td><code>config.json</code></td><td>726 B</td><td><b>The shape:</b> 28 layers, hidden size 1,024, 16 heads and so on.</td></tr>
+        <tr><td><code>generation_config.json</code></td><td>239 B</td><td>The makers' suggested settings for picking words, like temperature.</td></tr>
+        <tr><td><code>README.md</code>, <code>LICENSE</code>, <code>.gitattributes</code></td><td>27 KB</td><td>Documentation and housekeeping.</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="share" id="share" aria-hidden="true"></div>
+    <div class="share-legend" id="share-legend"></div>
+  </div>
+  <div class="indent prose">
+    <h3>No code inside</h3>
+    <p>The files say "28 layers of this size, and here are their numbers". They don't say <em>how</em> to compute a layer. That math lives in whatever program runs the model: Hugging Face's <code>transformers</code>, vLLM, llama.cpp or nano-vllm's own 216-line <a href="https://github.com/GeeeekExplorer/nano-vllm/blob/main/nanovllm/models/qwen3.py" target="_blank" rel="noopener"><code>qwen3.py</code></a>. That's why an engine has to "support" a model before it can run it.</p>
+    <p><b>Think of it as a saved game.</b> The file has all the data, but you need the game to play it, and different games (engines) can load the same save.</p>
+  </div>
+</section>
+
+<!-- 2 -->
+<section class="chapter" id="tensors">
+  <div class="chapter-head"><span class="num">2</span><h2>Tensors are the containers, weights are what's inside</h2></div>
+  <div class="indent prose">
+    <p>A <dfn>tensor</dfn> is a grid of numbers with any number of dimensions. It's a <em>container</em>. <dfn>Weights</dfn> are the numbers the model learned in training. That's a <em>role</em>. Weights are always stored in tensors, but plenty of tensors aren't weights.</p>
+  </div>
+  <div class="bench">
+    <p class="bench-title">Vector and matrix are just special cases</p>
+    <div class="dims" id="dims"></div>
+    <p class="note">"Tensor" is the general word. Most of Qwen3's weights are matrices (2-D). Only the small normalization weights are vectors.</p>
+  </div>
+  <div class="bench">
+    <p class="bench-title">Two kinds of tensor in a running model</p>
+    <p class="bench-help">Weights are the model's knowledge: loaded once, never changed. Working tensors are its scratch paper: made fresh for each request and thrown away. The shapes are real, for the sentence "The cat sat on the mat" (6 tokens).</p>
+    <div class="controls" role="group" aria-label="Kind of tensor">
+      <button class="btn" data-tk="w" aria-pressed="true">Weights (learned, fixed)</button>
+      <button class="btn" data-tk="r" aria-pressed="false">Working tensors (per request)</button>
+    </div>
+    <div class="table-scroll"><table class="tensors" id="tensor-table"></table></div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section class="chapter" id="hidden">
+  <div class="chapter-head"><span class="num">3</span><h2>Hidden size: 1,024 numbers for every token</h2></div>
+  <div class="indent prose">
+    <p>Each token becomes a list of <b>1,024 numbers</b>. The <dfn>hidden size</dfn> is that length. Think of a profile card with 1,024 slots that together describe the token: what word it is, its role in the sentence, what it refers to, what might come next.</p>
+    <p>Two things make this different from a list of named features:</p>
+    <p><b>Slots don't have names.</b> There is no "is a noun" slot. Meaning is spread across <em>combinations</em> of slots, called directions, so 1,024 numbers can hold far more than 1,024 ideas. Researchers call this <a href="https://transformer-circuits.pub/2022/toy_model/index.html" target="_blank" rel="noopener">superposition</a>.</p>
+    <p><b>The numbers change with context.</b> Each layer rewrites the card, so " bank" next to " river" ends up with different numbers from " bank" next to " money".</p>
+  </div>
+  <div class="bench">
+    <p class="bench-title">One token's card, as it moves through the model</p>
+    <p class="bench-help">Each square is one of the 1,024 numbers: green is positive, purple is negative. Pick a token and a depth. The values are made up for the picture, but the size is real: it's always 32 × 32 = 1,024.</p>
+    <div class="controls" role="group" aria-label="Token" id="hs-tokens"><span class="label">Token:</span></div>
+    <div class="controls" role="group" aria-label="Depth" id="hs-depths"><span class="label">Depth:</span></div>
+    <div class="hs-wrap">
+      <div><div class="hgrid" id="hgrid" aria-hidden="true"></div><p class="hs-cap" id="hs-cap"></p></div>
+      <div class="notes-card" id="hs-note" aria-live="polite"></div>
+    </div>
+  </div>
+  <div class="indent prose">
+    <h3>Same size for every token, always</h3>
+    <p>A prompt token, a generated token, the 1st token or the 10,000th: every one is 1,024 numbers between layers. A generated token is just one integer (like <code>5517</code> for " mat"), and on the next step it's looked up and becomes 1,024 numbers again.</p>
+    <p>Inside a layer the width changes for a moment, then comes back:</p>
+  </div>
+  <div class="bench">
+    <p class="bench-title">The width of one token's numbers, step by step</p>
+    <div class="widths" id="widths"></div>
+    <p class="note">All bars use the same scale except the last, which is broken: drawn to scale it would be 148 times longer than a 1,024 bar.</p>
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="chapter" id="layers">
+  <div class="chapter-head"><span class="num">4</span><h2>Layers: 28 rounds of editing</h2></div>
+  <div class="indent prose">
+    <p>A <dfn>layer</dfn> is one round of updating every token's card. Qwen3-0.6B stacks <b>28</b> of them, and the cards pass through in order: layer 2 can't start until layer 1 is done. In this kind of model the layers are <dfn>decoder blocks</dfn>; nano-vllm literally builds 28 <code>Qwen3DecoderLayer</code>s.</p>
+    <p>Each layer adds a small edit on top of the card rather than replacing it. This is the <dfn>residual connection</dfn>. The card is like a shared document that every layer comments on.</p>
+  </div>
+  <div class="bench">
+    <p class="bench-title">What the card for " sat" tends to hold at each depth</p>
+    <p class="bench-help">Click a layer or drag the slider. This is the rough pattern interpretability research finds in models like this, not an exact readout of Qwen3.</p>
+    <div class="slider-row">
+      <input type="range" id="layer-slider" min="1" max="28" value="1" aria-label="Layer number">
+      <span class="slider-val" id="layer-val"></span>
+    </div>
+    <div class="ls-wrap">
+      <div><p class="lstack-cap">Layer 28 (last)</p><div class="lstack" id="lstack" role="group" aria-label="The 28 layers"></div><p class="lstack-cap">Layer 1 (first)</p></div>
+      <div class="notes-card" id="layer-note" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <div class="indent prose">
+    <h3>Inside one layer</h3>
+    <p>All 28 layers have the same parts, but <b>each layer has its own weights</b>. The first layer's <code>q_proj</code> and the last layer's <code>q_proj</code> have the same shape and completely different numbers. Every layer has two halves: <span class="c-attn"><b>attention</b></span> (tokens talk to each other) and the <span class="c-mlp"><b>feed-forward network</b></span> or MLP (each token thinks alone).</p>
+  </div>
+  <div class="bench">
+    <p class="bench-title">Click a part to see what it does</p>
+    <p class="bench-help">Top to bottom is the order data flows. Shapes are the real weight shapes in <code>model.safetensors</code>.</p>
+    <div class="layer-flow">
+      <div class="parts" id="parts" role="group" aria-label="Parts of one layer"></div>
+      <div class="part-info" id="part-info" aria-live="polite"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 5 -->
+<section class="chapter" id="heads">
+  <div class="chapter-head"><span class="num">5</span><h2>Attention heads: 16 questions at once</h2></div>
+  <div class="indent prose">
+    <p>In attention, each token asks: <em>which earlier tokens matter to me, and what should I take from them?</em> One question isn't enough, so it asks <b>16 different ones at the same time</b>. Each question-asker is a <dfn>head</dfn>.</p>
+    <p>For each head, every token makes three vectors of 128 numbers:</p>
+    <p><b class="c-q">Query</b>: what I'm looking for. <b class="c-k">Key</b>: what I contain. <b class="c-v">Value</b>: what I'll pass on if picked.</p>
+    <p>A token's query is compared with every earlier token's key. Good matches get more attention, and the token takes a weighted mix of their values. A <b>head</b> is the learned skill; a <b>query</b> is the actual question it makes for one specific token.</p>
+  </div>
+  <div class="bench">
+    <p class="bench-title">Three heads, three different questions</p>
+    <p class="bench-help">Pick a head, then pick which token is asking. Bars show how much attention it pays to each token. Tokens after it are hatched: it can't see the future. The heads and percentages are made up to show common patterns that researchers find in real models.</p>
+    <div class="controls" role="group" aria-label="Head" id="att-heads"></div>
+    <div class="askers" id="askers" role="group" aria-label="Asking token"></div>
+    <div class="att-rows" id="att-rows"></div>
+    <div class="verdict q" id="att-say" aria-live="polite"></div>
+  </div>
+
+  <div class="indent prose">
+    <h3>Heads sit side by side, layers stack up</h3>
+    <p>Picture <b>28 meetings in a row, each with 16 people at the table</b>. In one meeting (a layer), the 16 people (heads) read the same notes at the same time, each looking for something different. Their findings are merged and the notes are updated. The next meeting starts from the updated notes, with 16 <em>new</em> people. So every token asks 16 questions per layer, and 28 × 16 = <b>448</b> different questions in total.</p>
+  </div>
+  <div class="bench">
+    <p class="bench-title">All 448 heads in Qwen3-0.6B</p>
+    <p class="bench-help">Each square is one head with its own weights. Click one.</p>
+    <div class="g448-wrap">
+      <div class="g448" id="g448" role="group" aria-label="Heads by layer"></div>
+      <div class="notes-card" id="g448-info" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <div class="indent prose">
+    <h3>Sharing keys and values: GQA</h3>
+    <p>Qwen3 has 16 query heads but only <b>8 key/value heads</b>. Every two questions share one set of keys and values. This is <dfn>grouped-query attention</dfn> (GQA). Quality barely drops, and the memory needed to remember past tokens is cut in half.</p>
+  </div>
+  <div class="bench">
+    <p class="bench-title">How many key/value heads?</p>
+    <div class="controls" role="group" aria-label="Key/value heads" id="gqa-btns"></div>
+    <svg class="gqa" id="gqa" viewBox="0 0 720 190" role="img" aria-label="Query heads connected to key/value heads"></svg>
+    <div class="stats" id="gqa-stats"></div>
+  </div>
+
+  <div class="indent prose">
+    <h3>Do more heads mean more understanding?</h3>
+    <p>Not by themselves. The total width is roughly fixed, so more heads means smaller heads. You trade <em>richer</em> questions for <em>more kinds</em> of questions. To add real capacity you grow the whole model. Research also finds that many heads end up doing similar work: in <a href="https://arxiv.org/abs/1905.10650" target="_blank" rel="noopener">Are Sixteen Heads Really Better than One?</a>, a large share of heads could be removed after training with little loss.</p>
+  </div>
+  <div class="bench">
+    <p class="bench-title">Same width, cut different ways</p>
+    <p class="bench-help">Qwen3-0.6B's queries are 2,048 numbers wide in total. Choose how many heads to split them into.</p>
+    <div class="controls" role="group" aria-label="Number of heads" id="split-btns"></div>
+    <div class="hsplit" id="hsplit" aria-hidden="true"></div>
+    <div class="verdict" id="split-say" aria-live="polite"></div>
+  </div>
+</section>
+
+<!-- 6 -->
+<section class="chapter" id="why-layers">
+  <div class="chapter-head"><span class="num">6</span><h2>Why you need layers, not just more heads</h2></div>
+  <div class="indent prose">
+    <p>Heads in the <em>same</em> layer can't use each other's answers: they all read the same notes. Anything that needs two steps of thinking needs two layers. A classic example, found in real models, is an <a href="https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html" target="_blank" rel="noopener">induction head</a>: "the last time I saw this, what came next?"</p>
+  </div>
+  <div class="bench">
+    <p class="bench-title">Predicting " Potter" after the second "Harry"</p>
+    <div class="two-step">
+      <div class="step-card">
+        <h4>An earlier layer</h4>
+        <div class="seq"><span class="tok hit">Harry<small>41298</small></span><span class="tok ask"> Potter<small>29327</small></span><span class="gap">…</span><span class="tok">Harry<small>41298</small></span></div>
+        <p>A head asks "what came right before me?" " Potter" writes into its card: <em>I came after "Harry"</em>.</p>
+      </div>
+      <div class="step-card">
+        <h4>A later layer</h4>
+        <div class="seq"><span class="tok">Harry</span><span class="tok hit"> Potter</span><span class="gap">…</span><span class="tok ask">Harry</span><span class="tok next"> ?</span></div>
+        <p>The second "Harry" asks "who came after a Harry before?" It finds " Potter" through the note from step 1 and predicts it next.</p>
+      </div>
+    </div>
+    <p class="note">Step 2 reads a note that step 1 wrote, so it must happen in a later layer. Heads give width (many questions at once); layers give depth (questions that build on answers).</p>
+  </div>
+</section>
+
+<!-- 7 -->
+<section class="chapter" id="decoder">
+  <div class="chapter-head"><span class="num">7</span><h2>Decoder-only: looking backwards is the trick</h2></div>
+  <div class="indent prose">
+    <p>The original Transformer (2017) had an <dfn>encoder</dfn> stack to read a sentence and a <dfn>decoder</dfn> stack to write a translation. BERT kept only encoders. GPT, Llama, DeepSeek and Qwen keep only decoders.</p>
+    <p>The difference is what each token may look at. An encoder token sees everything, before and after. A decoder token sees only itself and earlier tokens. This is <dfn>causal attention</dfn>; in nano-vllm it's the <code>causal=True</code> passed to FlashAttention.</p>
+  </div>
+  <div class="bench">
+    <p class="bench-title">Who can each token see?</p>
+    <p class="bench-help">Each row is a token asking; each column is a token it might look at. Solid means allowed.</p>
+    <div class="controls" role="group" aria-label="Model type" id="mask-btns">
+      <button class="btn" data-m="dec" aria-pressed="true">Decoder (Qwen3)</button>
+      <button class="btn" data-m="enc" aria-pressed="false">Encoder (BERT)</button>
+    </div>
+    <div class="mask-wrap">
+      <div class="mask" id="mask" aria-hidden="true"></div>
+      <div class="notes-card" id="mask-say" aria-live="polite"></div>
+    </div>
+  </div>
+  <div class="indent prose">
+    <h3>Why looking backwards makes caching possible</h3>
+    <p>Since earlier tokens never look at later ones, a token's keys and values never change once computed. So the model saves them in the <dfn>KV-cache</dfn> and, for each new token, computes only that one token's keys and values. Without causal attention, every new token would change everyone else's numbers and the cache would be useless.</p>
+  </div>
+</section>
+
+<!-- 8 -->
+<section class="chapter" id="weights">
+  <div class="chapter-head"><span class="num">8</span><h2>Where the 751,632,384 numbers live</h2></div>
+  <div class="indent prose">
+    <p>The weight file holds <b>311 tensors</b>: the embedding table, 28 layers × 11 tensors, a final norm and the output table. Here is where the numbers go.</p>
+  </div>
+  <div class="bench">
+    <p class="bench-title">Every weight, grouped</p>
+    <label class="toggle" style="margin-bottom:16px"><input type="checkbox" id="tie"> Count the shared vocabulary table only once</label>
+    <div class="hbars" id="w-bars"></div>
+    <div class="stats"><div class="stat"><b id="w-total"></b><span id="w-total-l"></span></div></div>
+    <div class="verdict" id="w-say" aria-live="polite"></div>
+  </div>
+  <div class="indent prose">
+    <p><b>The MLP holds more than attention.</b> Per layer the feed-forward network has 9.4 million numbers and attention has 6.3 million. In bigger models the MLP is about two-thirds of all weights, and it's often described as where facts are stored.</p>
+    <p><b>Attention's core math has no weights.</b> Comparing queries with keys, softmax and mixing values is fixed arithmetic. All the learned numbers are in the projections around it: <code>q_proj</code>, <code>k_proj</code>, <code>v_proj</code> and <code>o_proj</code>.</p>
+  </div>
+</section>
+
+<!-- 9 -->
+<section class="chapter" id="gpu">
+  <div class="chapter-head"><span class="num">9</span><h2>What this means for the GPU</h2></div>
+  <div class="indent prose">
+    <p>Each number from <code>config.json</code> turns into a cost on the GPU:</p>
+    <p><b>Hidden size and MLP size</b> set how big each matrix multiplication is. <b>Layers</b> set how many times everything repeats, one after another, so they add delay. <b>Key/value heads × 128 × layers</b> sets how much memory each remembered token takes:</p>
+    <p style="font-size:1.15rem"><b>2</b> (K and V) × <b>28</b> layers × <b>8</b> KV heads × <b>128</b> numbers × <b>2</b> bytes = <b>114,688 bytes ≈ 112 KB per token</b></p>
+  </div>
+  <div class="bench">
+    <p class="bench-title">Will it fit? A KV-cache calculator</p>
+    <p class="bench-help">The weights take 1.5 GB no matter what. The KV-cache grows with every token of every conversation being served at once. Smaller extras, like the numbers flowing between layers, are left out.</p>
+    <div class="kv-ctrl">
+      <div><label for="kv-len">Tokens per conversation</label><div class="slider-row"><input type="range" id="kv-len" min="0" max="6" value="2"><span class="slider-val" id="kv-len-v"></span></div></div>
+      <div><label for="kv-req">Conversations at once</label><div class="slider-row"><input type="range" id="kv-req" min="0" max="6" value="2"><span class="slider-val" id="kv-req-v"></span></div></div>
+    </div>
+    <div id="kv-gpus"></div>
+    <div class="share-legend" style="margin-top:12px"><span><i style="background:var(--v)"></i>weights</span><span><i style="background:var(--k)"></i>KV-cache</span></div>
+    <div class="stats"><div class="stat"><b id="kv-total"></b><span>KV-cache needed</span></div><div class="stat"><b id="kv-blocks"></b><span>nano-vllm blocks of 256 tokens (28 MB each)</span></div></div>
+  </div>
+  <div class="indent prose">
+    <p>Because every token takes exactly the same space, the cache can be cut into equal blocks and handed out like pages of memory in an operating system. That's the idea behind vLLM's PagedAttention, and nano-vllm's <a href="https://github.com/GeeeekExplorer/nano-vllm/blob/main/nanovllm/engine/block_manager.py" target="_blank" rel="noopener"><code>block_manager.py</code></a>.</p>
+    <p>Generating one token runs all 28 layers in order, and each layer launches many small GPU programs (kernels): norms, matrix multiplications, attention, activations. That's hundreds of tiny launches per token, so the time spent <em>launching</em> them can rival the work itself. This is the <a href="../brrr/#overhead">overhead problem from the Brrrr guide</a>, and it's why engines record the whole step once as a CUDA Graph and replay it.</p>
+  </div>
+</section>
+
+<section class="chapter" id="card">
+  <h2>Qwen3-0.6B at a glance</h2>
+  <div class="table-scroll">
+  <table class="recap">
+    <thead><tr><th scope="col">In config.json</th><th scope="col">Plain words</th><th scope="col">Value</th></tr></thead>
+    <tbody>
+      <tr><td>num_hidden_layers</td><td>Rounds of editing, one after another</td><td>28</td></tr>
+      <tr><td>hidden_size</td><td>Numbers per token between layers</td><td>1,024</td></tr>
+      <tr><td>num_attention_heads</td><td>Questions each token asks per layer</td><td>16</td></tr>
+      <tr><td>num_key_value_heads</td><td>Sets of keys and values, shared by query heads</td><td>8</td></tr>
+      <tr><td>head_dim</td><td>Numbers in each query, key and value</td><td>128</td></tr>
+      <tr><td>intermediate_size</td><td>Width the MLP expands to</td><td>3,072</td></tr>
+      <tr><td>vocab_size</td><td>Rows in the vocabulary tables</td><td>151,936</td></tr>
+      <tr><td>max_position_embeddings</td><td>Longest text it was built for, in tokens</td><td>40,960</td></tr>
+      <tr><td>tie_word_embeddings</td><td>Input and output vocabulary tables are the same numbers</td><td>true</td></tr>
+      <tr><td>torch_dtype</td><td>How each number is stored</td><td>bfloat16 (2 bytes)</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="chapter" id="check">
+  <h2>Check yourself</h2>
+  <p class="score" id="score" aria-live="polite"></p>
+  <div class="quiz" id="quiz" style="margin-left:0"></div>
+</section>
+
+<section class="chapter" id="glossary">
+  <h2>Glossary</h2>
+  <div class="prose"><p>Every term on this page, in plain words.</p></div>
+  <label for="gfilter" class="bench-help" style="display:block;margin:0">Search the glossary</label>
+  <input class="filter" id="gfilter" type="search" placeholder="Try head, tensor or cache">
+  <dl class="glossary" id="gloss"></dl>
+  <p class="empty" id="gempty" hidden>No terms match. Try a shorter word.</p>
+</section>
+</main>
+
+<footer>
+  <p>Numbers come from Qwen3-0.6B's <a href="https://huggingface.co/Qwen/Qwen3-0.6B/blob/main/config.json" target="_blank" rel="noopener">config.json</a>, the tensor list in its <code>model.safetensors</code> header and its tokenizer. The model is by the Qwen team (<a href="https://arxiv.org/abs/2505.09388" target="_blank" rel="noopener">Qwen3 Technical Report</a>, 2025, Apache 2.0). Code references are to <a href="https://github.com/GeeeekExplorer/nano-vllm" target="_blank" rel="noopener">nano-vllm</a> by Xingkai Yu. Attention patterns and card values in the demos are illustrations, marked as such.</p>
+  <p>Background for this page: <a href="../transformer/">How a Transformer reads a sentence</a> and <a href="../transformer-math/">The math inside attention</a>. GPU side: <a href="../brrr/">Where does your GPU's time go?</a> <a href="../">See all decoded papers</a>.</p>
+</footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
