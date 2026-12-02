@@ -6,6 +6,7 @@ Papers and essays I'm learning from, rebuilt as interactive guides that anyone c
 
 | Guide | Original | What you'll learn |
 |---|---|---|
+| [Inference, illustrated](https://notsoweedy.github.io/papers-decoded/inference-lab/) | [Mastering LLM Techniques: Inference Optimization](https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/), NVIDIA | Pipeline, tensor and sequence parallelism; MHA/GQA/MQA; FlashAttention; paged KV caching; quantization, sparsity and distillation; continuous batching and speculative decoding, with step-through simulations and quizzes |
 | [Inside a real language model](https://notsoweedy.github.io/papers-decoded/inside-qwen3/) | [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B), Qwen team, 2025 ([technical report](https://arxiv.org/abs/2505.09388)), with code references to [nano-vllm](https://github.com/GeeeekExplorer/nano-vllm) | What a model download contains, tensors vs weights, hidden size, layers, attention heads and grouped-query attention, decoder-only attention and the KV-cache, all with Qwen3's real numbers |
 | [The math inside attention](https://notsoweedy.github.io/papers-decoded/transformer-math/) | [Attention Is All You Need](https://arxiv.org/abs/1706.03762), Vaswani et al., 2017 | How Q, K and V are computed and why: dot products, matrix multiplication, softmax and √dₖ, positional encoding, layer norm, gradient descent |
 | [How a Transformer reads a sentence](https://notsoweedy.github.io/papers-decoded/transformer/) | [The Illustrated Transformer](https://jalammar.github.io/illustrated-transformer/), Jay Alammar, 2018 (CC BY-NC-SA 4.0) | Self-attention, queries, keys and values, multi-head attention, positional encoding, masking, greedy decoding and beam search |
@@ -17,6 +18,7 @@ Plain HTML, CSS and JavaScript. There's no build step and nothing to install. Ea
 
 ```
 index.html        the list of guides
+inference-lab/    Inference, illustrated (index.html, lab.css and lab.js)
 brrr/             Making Deep Learning Go Brrrr
   index.html
   styles.css

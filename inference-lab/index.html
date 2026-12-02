@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#18334c">
+  <meta name="description" content="An interactive English guide to LLM inference: model parallelism, attention heads, FlashAttention, paged KV caches, compression, batching and speculative decoding.">
+  <title>Inference, illustrated — an interactive learning lab</title>
+  <link rel="stylesheet" href="lab.css">
+  <script src="lab.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#lesson">Skip to lesson</a>
+  <aside class="sidebar">
+    <a class="brand" href="#parallel"><span class="brand-mark" aria-hidden="true">▦</span> Inference,<br><span>illustrated.</span></a>
+    <p class="sidebar-intro">Big models. Small experiments.<br>Understand it one step at a time.</p>
+    <nav aria-label="Lessons" id="chapters"></nav>
+    <div class="rail-note"><span class="live-dot"></span> A hands-on visual guide<p>No GPU needed. Just curiosity.</p></div>
+  </aside>
+  <main id="lesson">
+    <header class="topbar"><a href="../">Papers, decoded</a><span id="chapter-count"></span></header>
+    <section class="lesson-heading">
+      <p class="chapter-label" id="chapter-label"></p>
+      <h1 id="title"></h1>
+      <p class="lede" id="intro"></p>
+    </section>
+    <div id="tabs" class="tabs" aria-label="Experiment variant"></div>
+    <section class="workbench" aria-label="Interactive experiment">
+      <div class="bench-header"><div><span class="live-dot"></span> <strong id="experiment-title"></strong></div><span class="toy-label">Illustrative simulation</span></div>
+      <div id="controls" class="controls"></div>
+      <div id="diagram" class="diagram" tabindex="0" aria-label="Experiment diagram. Scroll horizontally if the diagram is wider than the screen."></div>
+      <div id="readout" class="readout" role="status" aria-live="polite"></div>
+    </section>
+    <section class="explanation" aria-label="Explanation">
+      <div><h2>What is happening?</h2><p id="explain"></p></div>
+      <div class="tradeoff"><h2>What is the trade-off?</h2><p id="catch"></p></div>
+    </section>
+    <section class="check">
+      <div><span class="check-icon" aria-hidden="true">?</span><h2>Quick gut check</h2></div>
+      <p id="question"></p><div id="answers" class="answers"></div>
+      <p id="feedback" role="status" aria-live="polite"></p>
+    </section>
+    <footer><p>Conceptual models, not measured GPU performance. An independent visual guide to NVIDIA's <a href="https://developer.nvidia.com/blog/mastering-llm-techniques-inference-optimization/">Mastering LLM Techniques: Inference Optimization</a>. Ideas belong to the original authors.</p><button id="next" class="primary" type="button"></button></footer>
+  </main>
+</body>
+</html>
